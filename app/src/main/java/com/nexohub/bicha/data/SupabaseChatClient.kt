@@ -10,6 +10,11 @@ import java.net.URLEncoder
 
 class SupabaseChatClient {
 
+    companion object {
+        const val DEFAULT_SUPABASE_URL = "https://ojttfxslwwmpzmcwgdhs.supabase.co"
+        const val DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_FR99op2zK6fGvUySW2UOOg_-AWWrtCF"
+    }
+
     private fun openConnection(
         config: SupabaseConfig,
         path: String,

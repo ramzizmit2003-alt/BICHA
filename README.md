@@ -23,3 +23,10 @@ Built with the same project structure and GitHub Actions APK pipeline as `Takt-v
 1. Upload this folder's contents to a GitHub repository.
 2. GitHub Actions (`.github/workflows/build.yml`) will automatically run unit tests and compile `BICHA-v1.0.0.apk`.
 3. Download the APK from the **Actions** tab under **Artifacts**.
+
+## Fixed Keystore (Consistent Updates)
+1. In your GitHub repo go to **Settings -> Secrets and variables -> Actions**.
+2. Click **New repository secret**.
+3. Name: `DEBUG_KEYSTORE_BASE64`
+4. Value: paste the contents of `DEBUG_KEYSTORE_BASE64.txt`.
+Every future GitHub Actions build will sign the APK with the exact same key so updates install smoothly without uninstalling.

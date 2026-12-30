@@ -53,10 +53,12 @@ class BichaRepository(context: Context) {
     }
 
     fun getSupabaseConfig(): SupabaseConfig {
+        val savedUrl = prefs.getString(KEY_SUPABASE_URL, null)
+        val savedKey = prefs.getString(KEY_SUPABASE_KEY, null)
         return SupabaseConfig(
-            url = prefs.getString(KEY_SUPABASE_URL, "") ?: "",
-            anonKey = prefs.getString(KEY_SUPABASE_KEY, "") ?: "",
-            enabled = prefs.getBoolean(KEY_SUPABASE_ENABLED, false)
+            url = if (savedUrl.isNullOrBlank()) SupabaseChatClient.DEFAULT_SUPABASE_URL else savedUrl,
+            anonKey = if (savedKey.isNullOrBlank()) SupabaseChatClient.DEFAULT_SUPABASE_PUBLISHABLE_KEY else savedKey,
+            enabled = prefs.getBoolean(KEY_SUPABASE_ENABLED, true)
         )
     }
 
@@ -116,8 +118,7 @@ class BichaRepository(context: Context) {
                     roomId = "general",
                     senderName = "BICHA",
                     senderId = "system",
-                    content = "أهلاً بك في BICHA! اربط مشروع Supabase من الإعدادات لإرسال واستقبال الرسائل عبر الإنترنت.
-Welcome to BICHA! Connect Supabase in Settings to send and receive live messages.",
+                    content = "أهلاً بك في BICHA! يمكنك إرسال واستقبال الرسائل مباشرة عبر Supabase.\nWelcome to BICHA! Live messaging via Supabase is ready.",
                     createdAt = "",
                     likes = 1
                 )
