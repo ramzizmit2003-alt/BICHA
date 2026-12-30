@@ -18,6 +18,9 @@ data class BichaStrings(
     val copy: String,
     val delete: String,
     val copied: String,
+    val like: String,
+    val unlike: String,
+    val messageActions: String,
     val messagePlaceholder: String,
     val send: String,
     val noChatsYet: String,
@@ -30,7 +33,8 @@ data class BichaStrings(
     val languageCard: String,
     val themeCard: String,
     val savedToast: String,
-    val onlineLabel: String
+    val onlineLabel: String,
+    val holdHint: String
 )
 
 fun stringsFor(lang: AppLanguage): BichaStrings = if (lang == AppLanguage.EN) {
@@ -47,9 +51,12 @@ fun stringsFor(lang: AppLanguage): BichaStrings = if (lang == AppLanguage.EN) {
         findAndChat = "Start Chat",
         searching = "Searching...",
         cancel = "Cancel",
-        copy = "Copy",
-        delete = "Delete",
+        copy = "Copy message",
+        delete = "Delete message",
         copied = "Copied",
+        like = "Like",
+        unlike = "Remove like",
+        messageActions = "Message",
         messagePlaceholder = "Message...",
         send = "Send",
         noChatsYet = "No chats yet.\nTap + to add a friend by email.",
@@ -62,7 +69,8 @@ fun stringsFor(lang: AppLanguage): BichaStrings = if (lang == AppLanguage.EN) {
         languageCard = "Language",
         themeCard = "Theme",
         savedToast = "Saved",
-        onlineLabel = "Connected"
+        onlineLabel = "Connected",
+        holdHint = "Tap and hold any message for options"
     )
 } else {
     BichaStrings(
@@ -78,9 +86,12 @@ fun stringsFor(lang: AppLanguage): BichaStrings = if (lang == AppLanguage.EN) {
         findAndChat = "بدء المحادثة",
         searching = "جاري البحث...",
         cancel = "إلغاء",
-        copy = "نسخ",
-        delete = "حذف",
+        copy = "نسخ الرسالة",
+        delete = "حذف الرسالة",
         copied = "تم النسخ",
+        like = "إعجاب",
+        unlike = "إلغاء الإعجاب",
+        messageActions = "خيارات الرسالة",
         messagePlaceholder = "اكتب رسالة...",
         send = "إرسال",
         noChatsYet = "لا توجد محادثات بعد.\nاضغط + لإضافة صديق عبر بريده الإلكتروني.",
@@ -93,6 +104,7 @@ fun stringsFor(lang: AppLanguage): BichaStrings = if (lang == AppLanguage.EN) {
         languageCard = "اللغة",
         themeCard = "المظهر",
         savedToast = "تم الحفظ",
-        onlineLabel = "متصل"
+        onlineLabel = "متصل",
+        holdHint = "اضغط مطولاً على أي رسالة للخيارات"
     )
 }

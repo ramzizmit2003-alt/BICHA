@@ -1,12 +1,14 @@
 package com.nexohub.bicha.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,7 +39,27 @@ import com.nexohub.bicha.data.*
 import com.nexohub.bicha.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
+
+private fun formatBubbleTime(iso: String): String {
+    if (iso.isBlank()) {
+        return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    }
+    return runCatching {
+        val cleaned = iso.substringBefore(".").substringBefore("+").replace("Z", "")
+        val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val date = parser.parse(cleaned) ?: return iso.take(5)
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)
+    }.getOrElse {
+        if (iso.length >= 16) iso.substring(11, 16) else ""
+    }
+}
 
 @Composable
 fun BichaApp(
@@ -69,6 +91,7 @@ fun BichaApp(
     var friendError by remember { mutableStateOf("") }
     var isSearchingFriend by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
+    var selectedMessage by remember { mutableStateOf<DirectMessage?>(null) }
 
     fun refreshConversations(silent: Boolean = true) {
         if (!session.isSignedIn) return
@@ -100,6 +123,17 @@ fun BichaApp(
                 is CloudResult.Err -> Unit
             }
         }
+    }
+
+    fun toggleLike(msg: DirectMessage) {
+        val nowLiked = msg.id !in likedIds
+        likedIds = if (nowLiked) likedIds + msg.id else likedIds - msg.id
+        repository.setLikedIds(likedIds)
+        val newLikes = (msg.likes + if (nowLiked) 1 else -1).coerceAtLeast(0)
+        messages = messages.map {
+            if (it.id == msg.id) it.copy(likes = newLikes, likedByMe = nowLiked) else it
+        }
+        scope.launch { supabase.updateLikes(msg.id, newLikes) }
     }
 
     // Auto-poll conversations list
@@ -160,7 +194,7 @@ fun BichaApp(
                                 selected = activeTab == AppTab.CHAT,
                                 enabled = activeConv != null,
                                 onClick = { if (activeConv != null) activeTab = AppTab.CHAT },
-                                icon = { Icon(Icons.Filled.Chat, contentDescription = tr.tabChat) },
+                                icon = { Icon(Icons.Filled.ChatBubbleOutline, contentDescription = tr.tabChat) },
                                 label = { Text(tr.tabChat) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = BichaGhostWhite,
@@ -237,6 +271,7 @@ fun BichaApp(
                                                 senderId = session.userId,
                                                 senderName = session.displayName,
                                                 content = text,
+                                                createdAt = "",
                                                 likes = 0
                                             )
                                             messages = messages + msg
@@ -251,24 +286,8 @@ fun BichaApp(
                                                 }
                                             }
                                         },
-                                        onCopy = { msg ->
-                                            clipboard.setText(AnnotatedString(msg.content))
-                                            Toast.makeText(context, tr.copied, Toast.LENGTH_SHORT).show()
-                                        },
-                                        onLike = { msg ->
-                                            val nowLiked = msg.id !in likedIds
-                                            likedIds = if (nowLiked) likedIds + msg.id else likedIds - msg.id
-                                            repository.setLikedIds(likedIds)
-                                            val newLikes = (msg.likes + if (nowLiked) 1 else -1).coerceAtLeast(0)
-                                            messages = messages.map {
-                                                if (it.id == msg.id) it.copy(likes = newLikes, likedByMe = nowLiked) else it
-                                            }
-                                            scope.launch { supabase.updateLikes(msg.id, newLikes) }
-                                        },
-                                        onDelete = { msg ->
-                                            messages = messages.filter { it.id != msg.id }
-                                            scope.launch { supabase.deleteMessage(msg.id) }
-                                        }
+                                        onDoubleTapLike = { msg -> toggleLike(msg) },
+                                        onLongPressMessage = { msg -> selectedMessage = msg }
                                     )
                                 }
                             }
@@ -309,6 +328,86 @@ fun BichaApp(
                     }
                 }
 
+                // Clean Long-Press Message Action Dialog
+                selectedMessage?.let { target ->
+                    val isMine = target.senderId == session.userId
+                    AlertDialog(
+                        onDismissRequest = { selectedMessage = null },
+                        containerColor = Color(0xFF1A142B),
+                        title = {
+                            Text(
+                                target.content.take(40) + if (target.content.length > 40) "…" else "",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = BichaLavender,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            toggleLike(target)
+                                            selectedMessage = null
+                                        }
+                                        .padding(vertical = 12.dp, horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        if (target.likedByMe) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                        contentDescription = null,
+                                        tint = Color(0xFFF472B6)
+                                    )
+                                    Text(if (target.likedByMe) tr.unlike else tr.like, color = BichaGhostWhite)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            clipboard.setText(AnnotatedString(target.content))
+                                            Toast.makeText(context, tr.copied, Toast.LENGTH_SHORT).show()
+                                            selectedMessage = null
+                                        }
+                                        .padding(vertical = 12.dp, horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = BichaLavender)
+                                    Text(tr.copy, color = BichaGhostWhite)
+                                }
+                                if (isMine) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                messages = messages.filter { it.id != target.id }
+                                                scope.launch { supabase.deleteMessage(target.id) }
+                                                selectedMessage = null
+                                            }
+                                            .padding(vertical = 12.dp, horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = Color(0xFFF87171))
+                                        Text(tr.delete, color = Color(0xFFF87171))
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { selectedMessage = null }) {
+                                Text(tr.cancel, color = BichaVioletGlow)
+                            }
+                        }
+                    )
+                }
+
                 if (showAddFriendDialog) {
                     AlertDialog(
                         onDismissRequest = { if (!isSearchingFriend) showAddFriendDialog = false },
@@ -323,6 +422,7 @@ fun BichaApp(
                                     },
                                     placeholder = { Text(tr.friendEmailPlaceholder) },
                                     singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 if (friendError.isNotBlank()) {
@@ -481,7 +581,15 @@ private fun ChatsListScreen(
                     BrandBadge(sizeDp = 38)
                     Column {
                         Text("BICHA", style = MaterialTheme.typography.titleLarge)
-                        Text(tr.onlineLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF34D399))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF34D399))
+                            )
+                            Text(tr.onlineLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF34D399))
+                        }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -497,8 +605,15 @@ private fun ChatsListScreen(
                 onValueChange = onSearchChange,
                 placeholder = { Text(tr.searchPlaceholder) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear")
+                        }
+                    }
+                },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -511,32 +626,32 @@ private fun ChatsListScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(filtered, key = { it.id }) { conv ->
+                    itemsIndexed(filtered, key = { _, it -> it.id }) { _, conv ->
                         val selected = conv.id == activeConvId
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(if (selected) BichaElectricViolet.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface)
                                 .border(
                                     1.dp,
-                                    if (selected) BichaElectricViolet else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                                    RoundedCornerShape(16.dp)
+                                    if (selected) BichaElectricViolet.copy(alpha = 0.8f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                    RoundedCornerShape(18.dp)
                                 )
                                 .clickable { onOpenConversation(conv) }
-                                .padding(12.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(46.dp)
                                     .clip(CircleShape)
                                     .background(Brush.linearGradient(listOf(BichaObsidian, BichaRoyalViolet)))
-                                    .border(1.dp, BichaElectricViolet, CircleShape),
+                                    .border(1.5.dp, BichaElectricViolet, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -546,8 +661,26 @@ private fun ChatsListScreen(
                                     fontSize = 18.sp
                                 )
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(conv.peerName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        conv.peerName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (conv.lastMessageAt.isNotBlank()) {
+                                        Text(
+                                            formatBubbleTime(conv.lastMessageAt),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                                 Text(
                                     conv.lastMessage.ifBlank { conv.peerEmail },
                                     style = MaterialTheme.typography.bodyMedium,
@@ -566,6 +699,7 @@ private fun ChatsListScreen(
             onClick = onAddFriend,
             containerColor = BichaElectricViolet,
             contentColor = BichaGhostWhite,
+            shape = CircleShape,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(18.dp)
@@ -575,6 +709,7 @@ private fun ChatsListScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DirectChatScreen(
     tr: BichaStrings,
@@ -586,30 +721,53 @@ private fun DirectChatScreen(
     onRefresh: () -> Unit,
     onComposerChange: (String) -> Unit,
     onSend: () -> Unit,
-    onCopy: (DirectMessage) -> Unit,
-    onLike: (DirectMessage) -> Unit,
-    onDelete: (DirectMessage) -> Unit
+    onDoubleTapLike: (DirectMessage) -> Unit,
+    onLongPressMessage: (DirectMessage) -> Unit
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background,
+                        BichaRoyalViolet.copy(alpha = 0.14f)
+                    )
+                )
+            )
+    ) {
+        // Sleek Chat Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(BichaObsidian, BichaRoyalViolet)))
+                    .border(1.dp, BichaElectricViolet, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(conv.peerName.take(1).uppercase(), color = BichaGhostWhite, fontWeight = FontWeight.Bold)
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(conv.peerName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (conv.peerEmail.isNotBlank()) {
-                    Text(conv.peerEmail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(conv.peerEmail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             IconButton(onClick = onRefresh) {
@@ -618,61 +776,109 @@ private fun DirectChatScreen(
         }
 
         if (messages.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(tr.noMessagesYet, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(tr.noMessagesYet, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
             ) {
-                items(messages, key = { it.id }) { msg ->
+                itemsIndexed(messages, key = { _, it -> it.id }) { index, msg ->
                     val isMine = msg.senderId == myUserId
+                    val prevSameSender = index > 0 && messages[index - 1].senderId == msg.senderId
+                    val topGap = if (prevSameSender) 3.dp else 10.dp
+
+                    val bubbleShape = RoundedCornerShape(
+                        topStart = 18.dp,
+                        topEnd = 18.dp,
+                        bottomStart = if (isMine) 6.dp else 18.dp,
+                        bottomEnd = if (isMine) 18.dp else 6.dp
+                    )
+
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = topGap, bottom = if (msg.likes > 0) 6.dp else 0.dp),
                         horizontalAlignment = if (isMine) Alignment.Start else Alignment.End
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .widthIn(max = 310.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (isMine) Brush.linearGradient(listOf(BichaElectricViolet, BichaRoyalViolet))
-                                    else Brush.linearGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant))
-                                )
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                msg.content,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (isMine) BichaGhostWhite else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            TextButton(
-                                onClick = { onLike(msg) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        Box(contentAlignment = if (isMine) Alignment.BottomEnd else Alignment.BottomStart) {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(min = 78.dp, max = 300.dp)
+                                    .clip(bubbleShape)
+                                    .background(
+                                        if (isMine) Brush.linearGradient(listOf(BichaElectricViolet, Color(0xFF5B21B6)))
+                                        else Brush.linearGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant))
+                                    )
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onDoubleClick = { onDoubleTapLike(msg) },
+                                        onLongClick = { onLongPressMessage(msg) }
+                                    )
+                                    .padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = 7.dp)
                             ) {
-                                Text(
-                                    if (msg.likes > 0) "♥ ${msg.likes}" else "♡",
-                                    fontSize = 12.sp,
-                                    color = if (msg.likedByMe) BichaVioletGlow else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        msg.content,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (isMine) BichaGhostWhite else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(
+                                        modifier = Modifier.align(Alignment.End),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            formatBubbleTime(msg.createdAt),
+                                            fontSize = 10.sp,
+                                            color = if (isMine) BichaLavender.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (isMine) {
+                                            Icon(
+                                                Icons.Filled.DoneAll,
+                                                contentDescription = null,
+                                                tint = BichaLavender.copy(alpha = 0.85f),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            TextButton(
-                                onClick = { onCopy(msg) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                            ) { Text(tr.copy, fontSize = 11.sp) }
-                            if (isMine) {
-                                TextButton(
-                                    onClick = { onDelete(msg) },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) { Text(tr.delete, fontSize = 11.sp, color = Color(0xFFF87171)) }
+
+                            // Sleek compact heart pill tucked on bubble corner only when liked
+                            if (msg.likes > 0) {
+                                Surface(
+                                    color = Color(0xFF231740),
+                                    shape = RoundedCornerShape(999.dp),
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .offset(y = 10.dp)
+                                        .border(1.dp, BichaElectricViolet.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                                        .clickable { onDoubleTapLike(msg) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Favorite,
+                                            contentDescription = null,
+                                            tint = Color(0xFFF472B6),
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        if (msg.likes > 1) {
+                                            Text(
+                                                "${msg.likes}",
+                                                fontSize = 10.sp,
+                                                color = BichaGhostWhite,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -680,30 +886,37 @@ private fun DirectChatScreen(
             }
         }
 
+        // Clean Floating Composer Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedTextField(
                 value = composerText,
                 onValueChange = onComposerChange,
                 placeholder = { Text(tr.messagePlaceholder) },
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(26.dp),
                 maxLines = 4,
                 modifier = Modifier.weight(1f)
             )
+            val canSend = composerText.isNotBlank()
             IconButton(
                 onClick = onSend,
+                enabled = canSend,
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(BichaElectricViolet)
+                    .background(if (canSend) BichaElectricViolet else BichaElectricViolet.copy(alpha = 0.35f))
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr.send, tint = BichaGhostWhite)
+                Icon(
+                    Icons.AutoMirrored.Filled.Send,
+                    contentDescription = tr.send,
+                    tint = BichaGhostWhite
+                )
             }
         }
     }
@@ -740,6 +953,7 @@ private fun SettingsScreen(
                     onValueChange = { nameDraft = it },
                     label = { Text(tr.displayNameLabel) },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
