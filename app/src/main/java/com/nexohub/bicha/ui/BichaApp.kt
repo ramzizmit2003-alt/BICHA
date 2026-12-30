@@ -1,7 +1,11 @@
 package com.nexohub.bicha.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,43 +47,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexohub.bicha.data.*
 import com.nexohub.bicha.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
-
-// Reply-quote helpers (zero Supabase SQL change required!)
-private const val REPLY_PREFIX = "[[R:"
-private const val REPLY_SEP = "]]\n"
-
-private data class ParsedMessage(
-    val replyPreview: String?,
-    val body: String
-)
-
-private fun parseMessageContent(raw: String): ParsedMessage {
-    if (raw.startsWith(REPLY_PREFIX)) {
-        val endIdx = raw.indexOf(REPLY_SEP)
-        if (endIdx > REPLY_PREFIX.length) {
-            val quote = raw.substring(REPLY_PREFIX.length, endIdx)
-            val body = raw.substring(endIdx + REPLY_SEP.length)
-            return ParsedMessage(replyPreview = quote, body = body)
-        }
-    }
-    return ParsedMessage(replyPreview = null, body = raw)
-}
-
-private fun encodeReplyContent(replyPreview: String?, body: String): String {
-    if (replyPreview.isNullOrBlank()) return body
-    val cleanQuote = replyPreview.replace("\n", " ").replace("]]", "").take(60)
-    return "$REPLY_PREFIX$cleanQuote$REPLY_SEP$body"
-}
-
-private fun previewText(raw: String): String = parseMessageContent(raw).body.replace("\n", " ")
 
 private fun parseIsoDate(iso: String): Date? {
     if (iso.isBlank()) return null
@@ -150,6 +127,14 @@ fun BichaApp(
     var selectedMessage by remember { mutableStateOf<DirectMessage?>(null) }
     var showPinDialog by remember { mutableStateOf(false) }
 
+    var showAttachDialog by remember { mutableStateOf(false) }
+    var showStickerDialog by remember { mutableStateOf(false) }
+    var showSecretDialog by remember { mutableStateOf(false) }
+    var showCardDialog by remember { mutableStateOf(false) }
+    var showPollDialog by remember { mutableStateOf(false) }
+    var showMoodDialog by remember { mutableStateOf(false) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
     val session = sessionState.value
     val tr = stringsFor(language)
     val layoutDir = if (language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -215,8 +200,7 @@ fun BichaApp(
             appendLine("BICHA · ${conv.peerName}")
             appendLine()
             messages.forEach { m ->
-                val p = parseMessageContent(m.content)
-                appendLine("[${formatBubbleTime(m.createdAt)}] ${m.senderName}: ${p.body}")
+                appendLine("[${formatBubbleTime(m.createdAt)}] ${m.senderName}: ${previewText(m.content, tr)}")
             }
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -233,7 +217,7 @@ fun BichaApp(
         val conv = activeConv ?: return
         val body = (rawOverride ?: composerText).trim()
         if (body.isEmpty()) return
-        val encoded = encodeReplyContent(replyingTo?.let { parseMessageContent(it.content).body }, body)
+        val encoded = encodeReplyContent(replyingTo?.let { previewText(it.content, tr) }, body)
         val msg = DirectMessage(
             id = "m_" + UUID.randomUUID().toString().replace("-", "").take(16),
             conversationId = conv.id,
@@ -253,6 +237,21 @@ fun BichaApp(
             } else {
                 refreshActiveMessages()
                 refreshConversations()
+            }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null && activeConv != null) {
+            scope.launch {
+                val base64 = withContext(Dispatchers.IO) { compressImageUriToBase64(context, uri) }
+                if (base64 == null) {
+                    Toast.makeText(context, tr.imageTooLarge, Toast.LENGTH_SHORT).show()
+                } else {
+                    sendCurrentMessage(encodeImageMessage(base64))
+                }
             }
         }
     }
@@ -323,6 +322,12 @@ fun BichaApp(
                         onCancelReply = { replyingTo = null },
                         onSend = { sendCurrentMessage() },
                         onQuickSend = { sendCurrentMessage(it) },
+                        onOpenAttach = { showAttachDialog = true },
+                        onOpenImage = { previewBitmap = it },
+                        onVotePoll = { q, option ->
+                            val voteBody = encodeReplyContent(q, "${tr.voteReplyPrefix}: $option")
+                            sendCurrentMessage(voteBody)
+                        },
                         onDoubleTapLike = { toggleHeart(it) },
                         onLongPressMessage = { selectedMessage = it }
                     )
@@ -467,7 +472,7 @@ fun BichaApp(
                                 selectedMessage = null
                             }
                             ActionRow(icon = Icons.Filled.ContentCopy, label = tr.copy, tint = BichaLavender) {
-                                clipboard.setText(AnnotatedString(parsed.body))
+                                clipboard.setText(AnnotatedString(previewText(target.content, tr)))
                                 Toast.makeText(context, tr.copied, Toast.LENGTH_SHORT).show()
                                 selectedMessage = null
                             }
@@ -549,6 +554,60 @@ fun BichaApp(
                         }
                     }
                 )
+            }
+
+            // Attachment & Special Send Dialogs (v3.1.0)
+            if (showAttachDialog) {
+                AttachOptionsDialog(
+                    tr = tr,
+                    onDismiss = { showAttachDialog = false },
+                    onPickPhoto = {
+                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onOpenStickers = { showStickerDialog = true },
+                    onOpenSecret = { showSecretDialog = true },
+                    onOpenCard = { showCardDialog = true },
+                    onOpenPoll = { showPollDialog = true },
+                    onOpenMood = { showMoodDialog = true }
+                )
+            }
+            if (showStickerDialog) {
+                StickerPickerDialog(
+                    tr = tr,
+                    onDismiss = { showStickerDialog = false },
+                    onSelectSticker = { emoji, label -> sendCurrentMessage(encodeStickerMessage(emoji, label)) }
+                )
+            }
+            if (showSecretDialog) {
+                SecretMessageDialog(
+                    tr = tr,
+                    onDismiss = { showSecretDialog = false },
+                    onSendSecret = { text -> sendCurrentMessage(encodeSecretMessage(text)) }
+                )
+            }
+            if (showCardDialog) {
+                LoveCardDialog(
+                    tr = tr,
+                    onDismiss = { showCardDialog = false },
+                    onSendCard = { text -> sendCurrentMessage(encodeCardMessage(text)) }
+                )
+            }
+            if (showPollDialog) {
+                PollComposerDialog(
+                    tr = tr,
+                    onDismiss = { showPollDialog = false },
+                    onSendPoll = { q, opts -> sendCurrentMessage(encodePollMessage(q, opts)) }
+                )
+            }
+            if (showMoodDialog) {
+                MoodPickerDialog(
+                    tr = tr,
+                    onDismiss = { showMoodDialog = false },
+                    onSelectMood = { mood -> sendCurrentMessage(mood) }
+                )
+            }
+            previewBitmap?.let { bmp ->
+                ImagePreviewDialog(bitmap = bmp, onDismiss = { previewBitmap = null })
             }
 
             // Set / Remove PIN Dialog
@@ -744,7 +803,7 @@ private fun ChatsListScreen(
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) conversations
         else conversations.filter {
-            it.peerName.lowercase().contains(q) || it.peerEmail.lowercase().contains(q) || previewText(it.lastMessage).lowercase().contains(q)
+            it.peerName.lowercase().contains(q) || it.peerEmail.lowercase().contains(q) || previewText(it.lastMessage, tr).lowercase().contains(q)
         }
     }
 
@@ -833,7 +892,7 @@ private fun ChatsListScreen(
                                     }
                                 }
                                 Text(
-                                    previewText(conv.lastMessage).ifBlank { conv.peerEmail },
+                                    previewText(conv.lastMessage, tr).ifBlank { conv.peerEmail },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -875,6 +934,9 @@ private fun DirectChatScreen(
     onCancelReply: () -> Unit,
     onSend: () -> Unit,
     onQuickSend: (String) -> Unit,
+    onOpenAttach: () -> Unit,
+    onOpenImage: (Bitmap) -> Unit,
+    onVotePoll: (question: String, option: String) -> Unit,
     onDoubleTapLike: (DirectMessage) -> Unit,
     onLongPressMessage: (DirectMessage) -> Unit
 ) {
@@ -1003,13 +1065,17 @@ private fun DirectChatScreen(
                             horizontalAlignment = if (isMine) Alignment.Start else Alignment.End
                         ) {
                             Box(contentAlignment = if (isMine) Alignment.BottomEnd else Alignment.BottomStart) {
+                                val isSticker = parsed.formatted is MessageBody.Sticker
                                 Box(
                                     modifier = Modifier
                                         .widthIn(min = 82.dp, max = 304.dp)
                                         .clip(bubbleShape)
                                         .background(
-                                            if (isMine) Brush.linearGradient(listOf(BichaElectricViolet, Color(0xFF5B21B6)))
-                                            else Brush.linearGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant))
+                                            when {
+                                                isSticker -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                                                isMine -> Brush.linearGradient(listOf(BichaElectricViolet, Color(0xFF5B21B6)))
+                                                else -> Brush.linearGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant))
+                                            }
                                         )
                                         .combinedClickable(
                                             onClick = {},
@@ -1037,10 +1103,12 @@ private fun DirectChatScreen(
                                                 )
                                             }
                                         }
-                                        Text(
-                                            parsed.body,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = if (isMine) BichaGhostWhite else MaterialTheme.colorScheme.onSurface
+                                        RichMessageBodyView(
+                                            formatted = parsed.formatted,
+                                            isMine = isMine,
+                                            tr = tr,
+                                            onOpenImage = onOpenImage,
+                                            onVotePoll = onVotePoll
                                         )
                                         Row(
                                             modifier = Modifier.align(Alignment.End),
@@ -1105,7 +1173,7 @@ private fun DirectChatScreen(
             ) {
                 Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null, tint = BichaVioletGlow, modifier = Modifier.size(18.dp))
                 Text(
-                    parseMessageContent(target.content).body,
+                    previewText(target.content, tr),
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1128,6 +1196,16 @@ private fun DirectChatScreen(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            IconButton(
+                onClick = onOpenAttach,
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF231740))
+                    .border(1.dp, BichaElectricViolet.copy(alpha = 0.45f), CircleShape)
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = tr.attachTitle, tint = BichaLavender)
+            }
             OutlinedTextField(
                 value = composerText,
                 onValueChange = onComposerChange,
