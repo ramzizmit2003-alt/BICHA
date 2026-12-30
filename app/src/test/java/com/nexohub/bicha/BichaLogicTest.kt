@@ -19,5 +19,7 @@ class BichaLogicTest {
     fun bilingualStringsWork() {
         assertEquals("Settings", stringsFor(AppLanguage.EN).tabSettings)
         assertEquals("الإعدادات", stringsFor(AppLanguage.AR).tabSettings)
+        assertEquals("Reply", stringsFor(AppLanguage.EN).reply)
+        assertEquals("رد", stringsFor(AppLanguage.AR).reply)
     }
 }
