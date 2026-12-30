@@ -486,12 +486,7 @@ private fun BrandBadge(sizeDp: Int = 40) {
             .border(1.dp, BichaElectricViolet.copy(alpha = 0.65f), RoundedCornerShape((sizeDp * 0.3f).dp)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            Icons.Filled.ChatBubbleOutline,
-            contentDescription = "BICHA",
-            tint = BichaGhostWhite,
-            modifier = Modifier.size((sizeDp * 0.52f).dp)
-        )
+        CatChatIcon(size = (sizeDp * 0.68f).dp)
     }
 }
 
@@ -506,8 +501,9 @@ private fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(BichaObsidian, Color(0xFF1E1042), BichaRoyalViolet)))
-            .padding(24.dp)
     ) {
+        SubtleFloralAmbient(intensity = 1.2f)
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp)) {
         TextButton(
             onClick = onToggleLang,
             modifier = Modifier.align(Alignment.TopEnd)
@@ -542,6 +538,7 @@ private fun LoginScreen(
                 Text(tr.signInGoogle, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
+        }
     }
 }
 
@@ -568,6 +565,7 @@ private fun ChatsListScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        SubtleFloralAmbient(intensity = 0.85f)
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
@@ -775,16 +773,18 @@ private fun DirectChatScreen(
             }
         }
 
-        if (messages.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(tr.noMessagesYet, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
-            ) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            SubtleFloralAmbient(intensity = 0.8f)
+            if (messages.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(tr.noMessagesYet, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                ) {
                 itemsIndexed(messages, key = { _, it -> it.id }) { index, msg ->
                     val isMine = msg.senderId == myUserId
                     val prevSameSender = index > 0 && messages[index - 1].senderId == msg.senderId
@@ -884,6 +884,8 @@ private fun DirectChatScreen(
                     }
                 }
             }
+        }
+
         }
 
         // Clean Floating Composer Bar
