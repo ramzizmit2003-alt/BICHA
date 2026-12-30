@@ -1,0 +1,1 @@
+# BICHA ProGuard rules

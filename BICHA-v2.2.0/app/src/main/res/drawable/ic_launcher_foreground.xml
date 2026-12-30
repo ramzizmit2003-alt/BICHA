@@ -1,0 +1,35 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist geometric cat-shaped chat bubble outline -->
+    <path
+        android:pathData="M31,42 L31,26 L43,35 Q54,32 65,35 L77,26 L77,42 Q81,48 81,55 C81,67 71,74 56,74 L46,74 L32,84 L36,72 Q27,66 27,55 Q27,48 31,42 Z"
+        android:strokeWidth="5"
+        android:strokeColor="#FAF8FF"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:fillColor="#1A1230" />
+    <!-- Subtle inner ears -->
+    <path
+        android:pathData="M35,38 L35,31 L41,36 Z"
+        android:fillColor="#7C3AED" />
+    <path
+        android:pathData="M73,38 L73,31 L67,36 Z"
+        android:fillColor="#7C3AED" />
+    <!-- Crisp minimalist chat dots -->
+    <path
+        android:pathData="M43,54m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0"
+        android:fillColor="#EDE9FE" />
+    <path
+        android:pathData="M54,54m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0"
+        android:fillColor="#7C3AED" />
+    <path
+        android:pathData="M65,54m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0"
+        android:fillColor="#EDE9FE" />
+    <!-- Tiny cute rose-violet accent petal/whisker dots -->
+    <path
+        android:pathData="M54,61 L51,64 L57,64 Z"
+        android:fillColor="#EDE9FE" />
+</vector>
